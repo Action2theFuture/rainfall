@@ -9,7 +9,7 @@ user=$(basename -- "$(dirname -- "$dir")")
 opts=(-o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password \
       -o PubkeyAuthentication=no -o LogLevel=ERROR)
 cmd=
-for f in setup.py exploit.py; do
+for f in  exploit.py; do
     [[ -f "$dir/$f" ]] || continue
     # scp (no stdin), not `cat >`: piped stdin collides with sshpass's password PTY.
     sshpass -e scp -P "$port" "${opts[@]}" "$dir/$f" "$user@$host:.rf_$f"

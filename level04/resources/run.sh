@@ -17,7 +17,7 @@ opts=(-o StrictHostKeyChecking=accept-new -o PreferredAuthentications=password \
 # breaks sshpass's password injection (the PTY it uses for the password collides
 # with the piped stdin) and auth fails. scp uses no stdin, so sshpass works.
 cmd=
-for f in setup.py exploit.py; do
+for f in  exploit.py; do
     [[ -f "$dir/$f" ]] || continue
     sshpass -e scp -P "$port" "${opts[@]}" "$dir/$f" "$user@$host:.rf_$f"
     cmd+="python3 ~/.rf_$f && "

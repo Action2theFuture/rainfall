@@ -345,28 +345,40 @@ payload = b"A"*0x58 + p64(canary) + b"B"*8 + rop        # setreuid(1032)+system
 
 ## Summary table
 
-| Level | Binary | Technique | Bug | Offset | Canary | PIE |
-| --- | --- | --- | --- | --- | :-: | :-: |
-| 00 | `case` | shellcode on stack | `gets` BOF | 88 | – | – |
-| 01 | `ono` | ret2win | `gets` BOF | 72 | – | – |
-| 02 | `dixie` | shellcode in `argv[0]` | `gets` BOF | spray¹ | – | – |
-| 03 | `armitage` | ret2libc | `gets` BOF | 136 | – | – |
-| 04 | `riviera` | format string → GOT=`execvp` | `printf(tag)` | – | – | – |
-| 05 | `wintermute` | ret2libc | `gets` BOF | 120 | – | – |
-| 06 | `3jane` | canary leak + ret2libc | fmt leak + `gets` BOF | 136 | ✔ | – |
-| 07 | `sprawl` | canary leak + `fread` BOF | fmt leak + `fread` len | 72 | ✔ | – |
-| 08 | `maelcum` | canary leak + stack pivot | fmt leak + `read` BOF | 40 | ✔ | – |
-| 09 | `neuromancer` | canary leak + ret2libc | fmt leak + `gets` BOF | 136 | ✔ | – |
-| 10 | `tessier` | **boss** · canary leak + ret2libc | fmt leak + `gets` BOF | 72 | ✔ | – |
-| b01 | `zion` | heap overflow → fptr hijack | heap BOF | – | – | – |
-| b02 | `flatline` | UAF + overflow → fptr hijack | UAF + heap BOF | – | – | – |
-| b03 | `sendai` | protocol + fmt leak + ROP | fmt leak + `gets` BOF | 136 | ✔ | – |
-| b04 | `matrix` | ret2libc (no canary) | `gets` BOF | 0x78 | – | – |
-| b05 | `environ` | fmt leak + ROP · final | fmt leak + `gets` BOF | 0x58 | ✔ | – |
+| Level | Binary | Technique | Bug | Offset | Canary | NX | PIE |
+| --- | --- | --- | --- | --- | :-: | :-: | :-: |
+| 00 | `case` | shellcode on stack | `gets` BOF | 88 | – | – | – |
+| 01 | `ono` | ret2win | `gets` BOF | 72 | – | ✔ | – |
+| 02 | `dixie` | shellcode in `argv[0]` | `gets` BOF | spray¹ | – | – | – |
+| 03 | `armitage` | ret2libc | `gets` BOF | 136 | – | ✔ | – |
+| 04 | `riviera` | format string → GOT=`execvp` | `printf(tag)` | – | – | ✔ | – |
+| 05 | `wintermute` | ret2libc | `gets` BOF | 120 | – | ✔ | – |
+| 06 | `3jane` | canary leak + ret2libc | fmt leak + `gets` BOF | 136 | ✔ | ✔ | – |
+| 07 | `sprawl` | canary leak + `fread` BOF | fmt leak + `fread` len | 72 | ✔ | ✔ | – |
+| 08 | `maelcum` | canary leak + stack pivot | fmt leak + `read` BOF | 40 | ✔ | ✔ | – |
+| 09 | `neuromancer` | canary leak + ret2libc | fmt leak + `gets` BOF | 136 | ✔ | ✔ | – |
+| 10 | `tessier` | **boss** · canary leak + ret2libc | fmt leak + `gets` BOF | 72 | ✔ | ✔ | – |
+| b01 | `zion` | heap overflow → fptr hijack | heap BOF | – | ✔² | ✔ | ✔ |
+| b02 | `flatline` | UAF + overflow → fptr hijack | UAF + heap BOF | – | ✔² | ✔ | ✔ |
+| b03 | `sendai` | protocol + fmt leak + ROP | fmt leak + `gets` BOF | 136 | ✔ | ✔ | ✔ |
+| b04 | `matrix` | ret2libc (no canary) | `gets` BOF | 0x78 | – | ✔ | – |
+| b05 | `environ` | fmt leak + ROP · final | fmt leak + `gets` BOF | 0x58 | ✔ | ✔ | ✔ |
 
 > ¹ level02 sprays `SC_ADDR` 8× over the saved-rbp/return region instead of using a
 > single exact offset, so the return slot is hit without measuring it.
 >
-> NX is **on** everywhere except level00 (and is defeated by code reuse / ret2libc
-> on every later level). The mandatory chain keeps **ASLR off**, which is what makes
-> `self_libc()`'s "our base == the target's base" trick valid.
+> ² bonus01/bonus02 do have a stack canary, but the stack is never smashed (the bug is
+> on the heap), so it is irrelevant.
+>
+> **ASLR is off and CET is unenforced on every one of the 16 levels** — ASLR via the
+> VM's `randomize_va_space=0`, and CET because the CPU lacks SHSTK/IBT even on the
+> binaries that advertise it. That is exactly what lets `ret`/ROP run and makes
+> `self_libc()`'s "our base == the target's base" trick valid, so neither earns a column.
+>
+> **NX** is off only on level00 and level02 (executable stack → stack shellcode);
+> everywhere else it is on and defeated by code reuse / ret2libc.
+>
+> **RELRO** is only called out where it changes the attack: level04 is **Partial**
+> (writable GOT — the format-string target), while bonus01–bonus03 are **Full RELRO**
+> (read-only GOT), which is why those hijack a heap function pointer or use stack ROP
+> instead of overwriting the GOT.

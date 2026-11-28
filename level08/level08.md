@@ -68,7 +68,7 @@ pop r12 ; 0        ; one_gadget constraint: r12 == NULL (envp)
 pop rbp ; 0x404300 ; one_gadget constraint: rbp-0x48 writable (inside relay_buf)
 → libc+0xef58e : execve("/bin/sh", rbp-0x50, r12)
 ```
-`setreuid` via `nm -D`, `pop` gadgets via executable-segment search, and since it's non-PIE, `leave;ret`·`relay_buf` come from the binary.
+All libc addresses are **hardcoded** (ASLR off): `pop rdi/rsi/rbx/r12/rbp`, `setreuid`=`0x7ffff7d27330`, one_gadget=`libc+0xef58e`. Since the binary is non-PIE, `leave;ret` and `relay_buf` are read from it (fixed). Delivery is **pwntools + SSH, single-shot**: leak the canary, place the chain in `relay_buf` via the `RELAY:<len>` read, pivot, then `cat` the flag.
 
 > **Why execve/one_gadget?**
 > - **`system` crashes on the .bss pivot stack**: `do_system`→`posix_spawn` uses a lot of stack and underflows in the small .bss. → When pivoting to a global buffer, **use a low-stack call like execve**.

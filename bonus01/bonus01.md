@@ -80,8 +80,8 @@ Chunk math: `meta1 = B0 + 0x50`, `meta1->on_free = B0 + 0x68` → **input offset
 [0x68:0x70] p64(system)    # meta1->on_free  <- hijack
 ```
 
-- `read(2)` → no `0x00`/`0x0a` constraint (NUL/newline free). `system` symbol via `nm -D` (fixed since ASLR off), `/bin/sh` inlined in the payload.
-- **Sync**: `alloc_block` prints block info then `fflush`es → wait until output stalls (= blocked on read) via `wait_idle`, then send. `init` (short) for block0, payload for block1.
+- `read(2)` → no `0x00`/`0x0a` constraint (NUL/newline free). `system` is **hardcoded** `0x7ffff7c58750` (ASLR off), `/bin/sh` inlined in the payload.
+- **Delivery (pwntools + SSH, single-shot)**: `recvrepeat` to wait on the block prompt, send `init` (block0) then the payload (block1); after the overflow, wait for the shell before `cat` — otherwise `read(0x80)` eats the command.
 
 ---
 

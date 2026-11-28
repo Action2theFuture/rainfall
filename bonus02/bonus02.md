@@ -53,8 +53,8 @@ offset 0x40 : p64(system)    # construct+0x68 = execute  <- hijack
 ```
 → `run(0)`: `execute(construct+0x28)` = `system("/bin/sh")`. `main` already did `setreuid` → flagbonus02 shell.
 
-- `read(2)` → no `0x00`/`0x0a` constraint. `system` via `nm -D` (fixed since ASLR off), `/bin/sh` inlined.
-- **The write range is exactly `construct+0x28 .. +0x70` (end of struct)** → no adjacent-chunk corruption → no feng shui. (Because the payload is sent as **exactly 0x48 bytes with no trailing newline.**)
+- `read(2)` → no `0x00`/`0x0a` constraint. `system` is **hardcoded** `0x7ffff7c58750` (ASLR off), `/bin/sh` inlined. **Delivery**: pwntools + SSH, single-shot — `send` exactly 0x48 bytes, then wait for the shell before `cat` (the `read(0xA0)` would otherwise eat the command).
+- **The write range is exactly `construct+0x28 .. +0x70` (end of struct)** → no adjacent-chunk corruption → no feng shui.
 
 ---
 

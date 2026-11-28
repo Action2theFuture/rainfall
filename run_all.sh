@@ -1,20 +1,27 @@
 #!/usr/bin/env bash
-# run_all.sh - level00..level10 then bonus01..bonus05, with per-level retries.
+# run_all.sh - run every level's step-by-step exploit (pwntools+SSH) and verify it.
+#
+# Each exploit.py is now self-sufficient: it connects over SSH itself with a
+# hard-coded host/user/password, so there is NO password chaining anymore and the
+# levels run independently (one failure no longer cascades). Each captured flag is
+# compared against the committed levelNN/flag file.
+#
+# Requires a local pwntools (run inside a venv that has it):
+#   python3 -m venv ./venv && source venv/bin/activate && pip install pwntools
 set -uo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 
-host=${1:-127.0.0.1}; port=${2:-4242}
-TIMEOUT=${TIMEOUT:-300}
-RETRIES=${RETRIES:-3}                               # flaky shell-timing levels
+TIMEOUT=${TIMEOUT:-60}                               # per-attempt cap: generous so a slow
+                                                    # (VM-loaded) attempt is not cut off
+RETRIES=${RETRIES:-6}                               # absorb transient load + canary 0x0a
+                                                    # flakiness (random canary truncates gets)
+GAP=${GAP:-2}                                        # pause between levels so the VM recovers
 
-lookup() { [[ -f passwords.txt ]] && awk -v L="$1" '!/^#/ && $1==L {print $2; exit}' passwords.txt; }
+printf '====== RainFall - verify all flags (step-by-step exploits) ======\n\n'
+printf '%-9s  %-34s %s\n' "level" "flag" "status"
+printf '%-9s  %-34s %s\n' "---------" "----------------------------------" "------"
 
-printf '====== RainFall - all flags (level00 -> bonus05) ======\n'
-printf 'target: %s:%s   timeout: %ss   retries: %s\n\n' "$host" "$port" "$TIMEOUT" "$RETRIES"
-printf '%-9s  %s\n' "level" "flag"
-printf '%-9s  %s\n' "---------" "--------------------------------"
-
-carry=""
+ok=0; total=0
 for name in level00 level01 level02 level03 level04 level05 level06 \
             level07 level08 level09 level10 \
             bonus01 bonus02 bonus03 bonus04 bonus05; do
@@ -22,22 +29,24 @@ for name in level00 level01 level02 level03 level04 level05 level06 \
     for d in resources ressource; do
         [[ -f "$name/$d/run.sh" ]] && { run="$name/$d/run.sh"; break; }
     done
-    [[ -n "$run" ]] || { printf '%-9s  %s\n' "$name" "(no run.sh)"; continue; }
-
-    pass="$carry"
-    [[ -z "$pass" ]] && pass="$(lookup "$name")"
-    [[ -z "$pass" && "$name" == "level00" ]] && pass="level00"
-    [[ -n "$pass" ]] || { printf '%-9s  %s\n' "$name" "(no password)"; carry=""; continue; }
+    [[ -n "$run" ]] || { printf '%-9s  %-34s %s\n' "$name" "-" "(no run.sh)"; continue; }
+    total=$((total + 1))
+    expected=$(cat "$name/flag" 2>/dev/null || true)
 
     flag=""
-    for attempt in $(seq 1 "$RETRIES"); do          # retry flaky timing failures
-        out=$(timeout "$TIMEOUT" env SSHPASS="$pass" bash "$run" "$host" "$port" 2>&1 || true)
+    for attempt in $(seq 1 "$RETRIES"); do
+        out=$(timeout "$TIMEOUT" bash "$run" 2>&1 || true)
         flag=$(printf '%s\n' "$out" | LC_ALL=C grep -aoE '[a-z0-9]{32}' | tail -1 || true)
         [[ -n "$flag" ]] && break
-        sleep 1
+        sleep "$GAP"                                 # let the VM recover before retrying
     done
-    printf '%-9s  %s\n' "$name" "${flag:-** FAIL **}"
-    carry="$flag"
+
+    if   [[ -z "$flag" ]];                                  then status="** FAIL **"
+    elif [[ -n "$expected" && "$flag" != "$expected" ]];    then status="MISMATCH"
+    else status="OK"; ok=$((ok + 1)); fi
+    printf '%-9s  %-34s %s\n' "$name" "${flag:--}" "$status"
+    sleep "$GAP"                                      # pause between levels
 done
 
 printf '\n============================================================\n'
+printf 'passed: %s/%s\n' "$ok" "$total"

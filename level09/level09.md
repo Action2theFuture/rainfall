@@ -43,6 +43,24 @@ offset 152 : ROP chain (return address)
 
 **Unbounded overflow → the ROP chain lands directly on the real stack → no pivot needed** (the decisive difference from level08).
 
+### Stack diagram — frame of `process_input` at `gets()`
+
+```
+ high addr ┌────────────────────────┐
+  off 152  │ ROP chain               │ ◄── setreuid(1026,1026); system("/bin/sh")
+           ├────────────────────────┤ ◄── return address
+  off 144  │ saved RBP      (8)       │ ◄── b"B"*8
+  off 136  │ stack canary   (8)       │ ◄── p64(canary)   ← leaked via printf %15$p
+           ├────────────────────────┤
+  off 0    │ buf padding   (136)      │ ◄── b"A"*136   gets() ▲  (unbounded)
+ low addr  └────────────────────────┘
+
+payload = b"A"*136 + p64(canary) + b"B"*8 + rop
+```
+
+Because `gets` is unbounded, the chain sits **directly on the real stack** (which
+has room for `system`), so no stack pivot and no `one_gadget` — unlike level08.
+
 ---
 
 ## 3. ROP Chain — `setreuid` + `system`

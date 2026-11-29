@@ -72,6 +72,44 @@ return -> setreuid(1031,1031); pop rdi &"/bin/sh"; system
 - **Why no leak?** → No canary + No PIE + ASLR off → all addresses fixed, just `padding + ROP`.
 - **Why return without crashing?** → First 4B made non-command → `unknown command` path → normal `ret`.
 
+## 6. Stack 16-byte alignment — the one-bit `ret` knob
+
+**Symptom.** With an extra alignment gadget in the chain:
+```python
+rop += p64(RET_GADGET)   # this line present
+```
+login OK, `setreuid` runs — but **the shell never spawns and the process hits EOF with no crash message**. Commenting this line out (0 alignment `ret`s) spawns the shell.
+
+**Cause — 16-byte alignment.** `system()` internally uses SSE instructions such as `movaps`, which **require their operand to be 16-byte aligned**. The x86-64 ABI guarantees "on entry via `call`, the stack is aligned", but **ROP enters via `ret`**, so the alignment responsibility is pushed onto the payload.
+
+**What one `ret` does.** There are only two alignment states (aligned ≡0 / misaligned ≡8, mod 16). Every ROP slot is 8 bytes, so a single `ret` moves RSP by 8 = **flips the alignment parity once**. `matrix` is **already aligned**; an `ret` borrowed from the level07 recipe would **break** alignment → instant death inside `system`'s `movaps`.
+
+(Per binary: level06 = 0, level07 = 1, bonus03/04/05 = 0 is correct. The parity is fixed by the vulnerable frame size and the number of push/ret hops taken to reach `system`.)
+
+**Termination is a CPU exception, not a watchdog.** No monitor or security guard detects and kills it — the **CPU itself** raises a **#GP (General Protection) exception** because an unaligned `movaps` is illegal, and the **kernel converts it to SIGSEGV**. This differs from an ordinary segfault (bad **address** → #PF): here the address is valid, the instruction is simply **illegal at that alignment**.
+
+| Case | Cause | CPU exception |
+| --- | --- | --- |
+| Ordinary segfault | bad address access | #PF |
+| This alignment crash | address valid, alignment rule violated | #GP |
+
+> **Bottom line**: `system` requires 16-byte alignment → one `ret` shifts RSP by 8 and toggles alignment. `matrix` starts aligned, so adding that `ret` misaligns it and `system`'s `movaps` makes the CPU throw #GP (kernel → SIGSEGV). Alignment is a per-binary **1-bit knob** — hardcoded to **0 `ret`s** here; add one only if `system` segfaults.
+
+---
+
+## 7. Cleanup — bounded recv, explicit close
+
+`matrix` has **no canary**, so the payload is never truncated and `system`'s shell spawns reliably. The exploit still uses the shared robust ending so cleanup can never hang on a live remote process:
+```python
+sleep(0.5)                            # let system()'s shell spawn
+io.sendline(b'cat /home/flagbonus04/.pass')
+print(io.recvrepeat(2).decode(errors='replace'))   # hard 2s cap, no EOF-wait
+io.close()                            # close explicitly so cleanup can't hang
+```
+`recvrepeat(2)` caps the read at 2 seconds and never waits for EOF (unlike `recvall`, which keeps receiving while data arrives), so even if something left the remote process alive and talking the run cannot hang. This is the same ending bonus03/bonus05 **need** because of their flaky `0x0a` canary; bonus04 adopts it for consistency.
+
+---
+
 ## References
 - `gets` hazard: https://man7.org/linux/man-pages/man3/gets.3.html
 - ret2libc: https://ir0nstone.gitbook.io/notes/binexp/stack/return-oriented-programming/ret2libc
